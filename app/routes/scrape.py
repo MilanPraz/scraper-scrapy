@@ -1,43 +1,11 @@
 
-from pathlib import Path
-
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
-from app import limiter
+from fastapi import APIRouter, Depends, HTTPException, Request
 from app.celery.celery_app import celery_app
-from app.tasks.scrape_tasks import run_spider_job
+from app.tasks.scrape_tasks import ALLOWED_SPIDERS, SCRAPPER_DIR, run_spider_job
 from app.limiter.rate_limiter import limiter
+from app.security import require_admin_key
 
-router = APIRouter(prefix="/scrape",tags=['scraping'])
-
-# __file__ give the relative path of this current file and resolve makes it absolute like drive d to this file and parents used to move up in dir
-
-SCRAPPER_DIR=Path(__file__).resolve().parents[2] / "scraper"
-
-ALLOWED_SCRAPERS={
-    "gadgetbyte",
-    "hukut",
-    "yantra"
-}
-
-# def run_spider(spider_name:str,category:str,brand:str):
-#     # python -m scrapy crawl myspider -a category=electronics -a brand=sony
-
-#     command=[
-#         sys.executable,
-#         "-m",
-#         "scrapy",
-#         "crawl",
-#         spider_name,
-#         "-a",
-#         f"category={category}",
-#         "-a",
-#         f"brand={brand}"
-#     ]
-
-#     subprocess.run(command,cwd=SCRAPPER_DIR,check=False)
-
-
-
+router = APIRouter(prefix="/scrape",tags=['scraping'],dependencies=[Depends(require_admin_key)])
 
 
 @router.post('/{spider_name}')
@@ -48,7 +16,7 @@ async def trigger_scrapper(
     category:str="mobiles",
     brand:str="samsung"
 ):
-    if spider_name not in ALLOWED_SCRAPERS:
+    if spider_name not in ALLOWED_SPIDERS:
         raise HTTPException(status_code=404,detail=f"Scraper {spider_name} not found")
     
     if not SCRAPPER_DIR.exists():

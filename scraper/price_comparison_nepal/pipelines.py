@@ -1,6 +1,5 @@
 from itemadapter import ItemAdapter
 from scrapy.exceptions import DropItem
-from datetime import datetime,timezone
 from sqlalchemy import select
 import sys
 from pathlib import Path
@@ -11,21 +10,10 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.append(str(PROJECT_ROOT))
     
 from app.database.models import Product
+from app.database.product_identity import product_identity_filter
 from app.database.sync_db import SyncSessionLocal
-
-
-def utc_now():
-    return datetime.now(timezone.utc)
-
-def to_aware_utc(value):
-    if value is None:
-        return utc_now()
-    if isinstance(value,datetime):
-        if value.tzinfo is None:
-            return value.replace(tzinfo=timezone.utc)
-        else:
-            return value.astimezone(timezone.utc)
-    return utc_now()
+from app.redis.sync_cache import clear_all_product_caches
+from app.utils.time import to_aware_utc, utc_now
 
 class ProductValidationPipeline:
     """
@@ -157,6 +145,10 @@ class DuplicateProductRemovePipeline:
 
 class SaveProductToDatabasePipeline:
 
+    def close_spider(self, spider=None):
+        # Fresh data is in the database: drop stale API responses.
+        clear_all_product_caches()
+
     def process_item(self,item):
         session= SyncSessionLocal()
 
@@ -171,10 +163,7 @@ class SaveProductToDatabasePipeline:
 
 
             result=session.execute(
-                select(Product).where(
-                    Product.store==data["store"],
-                    Product.product_url==data['product_url']
-                )
+                select(Product).where(product_identity_filter(data))
             )
 
             product= result.scalar_one_or_none()

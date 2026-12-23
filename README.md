@@ -464,3 +464,37 @@ v0.0.1
 ```
 
 This version focuses on the first working backend foundation for scraping, saving, and serving product price data.
+
+## Configuration
+
+| Variable | Used by | Notes |
+|---|---|---|
+| `DATABASE_URL` | API, Alembic | `postgresql+asyncpg://...` |
+| `DATABASE_URL_SYNC` | Scrapy pipeline | `postgresql+psycopg://...` (not needed by the API) |
+| `ADMIN_API_KEY` | API | Required for `POST /api/products`, `POST /api/products/upsert` and `/api/scrape/*`. Send it as the `X-API-Key` header. If unset, those endpoints return 503. |
+| `CACHE_REDIS_URL`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND` | API, Celery, Scrapy | Redis |
+| `SCRAPER_TIMEOUT_SECONDS` | Celery worker | Default 1800 |
+| `SQL_ECHO` | API, Scrapy | `true` to log SQL. Default off |
+
+The schema is managed by Alembic only. Run `alembic upgrade head` before starting the API, and after every deploy that adds a migration.
+
+Scheduled scraping runs through Celery beat every 6 hours. The GitHub Actions workflow is for manual runs only.
+
+## API
+
+- `GET /api/products?q=&brand=&category=&source=&limit=50&offset=0` returns `{count, total, limit, offset, data, cached}`. `limit` is capped at 100.
+- `GET /api/products/{id}`
+- `GET /api/suggestions?q=&limit=10`
+- `POST /api/scrape/{gadgetbyte|hukut|yantra|mobilemandu}` (admin)
+- `GET /api/scrape/jobs/{task_id}` (admin)
+
+## Tests
+
+Tests need a disposable PostgreSQL database, because search uses `pg_trgm`. They truncate `products`, so never point them at a real database.
+
+```bash
+pip install -r requirements-dev.txt
+TEST_DATABASE_URL=postgresql+asyncpg://postgres@localhost:55432/katiho_test \
+TEST_DATABASE_URL_SYNC=postgresql+psycopg://postgres@localhost:55432/katiho_test \
+pytest
+```

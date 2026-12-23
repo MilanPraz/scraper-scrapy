@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Float, Integer, String, Text, DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy import Float, Index, String, Text, DateTime, text
 from sqlalchemy.dialects.postgresql import UUID as PostgresUUID
 from sqlalchemy.orm import Mapped,mapped_column
 from app.database.db import Base
@@ -57,9 +57,27 @@ class Product(Base):
         onupdate=utc_now,
     )
     __table_args__ = (
-        UniqueConstraint("store","product_url",name="unique_store_product_url"),
+        # One row per offer: a store can list several models/variants on one URL.
+        # Keep in sync with app/database/product_identity.py.
+        Index(
+            "unique_product_offer",
+            "store",
+            "product_url",
+            "model_name",
+            text("coalesce(variant, '')"),
+            unique=True,
+        ),
+        # pg_trgm indexes for fuzzy search (migration a3c04a0d0da3).
+        *(
+            Index(
+                f"ix_products_{column}_trgm",
+                column,
+                postgresql_using="gin",
+                postgresql_ops={column: "gin_trgm_ops"},
+            )
+            for column in ("brand", "model_name", "category", "ram", "storage")
+        ),
     )
-    # same store + same product_url = same product
 
 
 

@@ -1,8 +1,6 @@
-from fastapi import FastAPI, Request
-from contextlib import asynccontextmanager
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.database.db import create_db_and_tables, get_async_session
 from app.routes import products
 from app.routes import scrape
 from app.routes import suggestions
@@ -15,13 +13,8 @@ from app.limiter.rate_limiter import limiter ,rate_limit_exceeded_handler
 
 
 
-@asynccontextmanager
-async def lifespan(app:FastAPI):
-    await create_db_and_tables()
-    yield 
-
-
-app = FastAPI(lifespan=lifespan)
+# The schema is managed by Alembic (`alembic upgrade head`), not at startup.
+app = FastAPI()
 
 app.state.limiter=limiter
 
@@ -47,7 +40,7 @@ app.add_middleware(
 # include the routers for products
 app.include_router(products.router,prefix="/api")
 app.include_router(suggestions.router,prefix="/api")
-app.include_router(scrape.router,prefix="/api/scrape")
+app.include_router(scrape.router,prefix="/api")
 
 @app.get("/")
 def root():

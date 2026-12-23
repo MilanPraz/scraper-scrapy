@@ -13,7 +13,9 @@ if not DATABASE_URL_SYNC:
     raise RuntimeError("DATABASE_URL_SYNC is missing in .env")
 
 
-sync_engine=create_engine(DATABASE_URL_SYNC,echo=True)
+SQL_ECHO = os.getenv("SQL_ECHO", "false").lower() in {"1", "true", "yes"}
+
+sync_engine=create_engine(DATABASE_URL_SYNC, echo=SQL_ECHO, pool_pre_ping=True)
 
 SyncSessionLocal=sessionmaker(
     bind=sync_engine,

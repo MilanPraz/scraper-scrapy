@@ -11,5 +11,3 @@ CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND","redis://localhost:637
 PRODUCT_CACHE_TTL_SECONDS = int(os.getenv("PRODUCT_CACHE_TTL_SECONDS","300")) # it is the time to live for the cache in seconds. After this time, the cached data will be considered stale and will be removed from the cache. The default value is 300 seconds (5 minutes).
 
 CACHE_REDIS_URL=os.getenv("CACHE_REDIS_URL",REDIS_URL) # This is the URL for the Redis server that will be used for caching. If not specified, it defaults to the same Redis server used for the Celery broker.
-
-PRODUCT_CACHE_TTL_SECONDS= int(os.getenv("PRODUCT_CACHE_TTL_SECONDS","300")) # it is the time to live for the cache in seconds. After this time, the cached data will be considered stale and will be removed from the cache. The default value is 300 seconds (5 minutes).

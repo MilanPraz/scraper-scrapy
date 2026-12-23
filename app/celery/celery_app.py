@@ -21,17 +21,17 @@ celery_app.conf.update(
 # celery_app.autodiscover_tasks(["app. "]) # Automatically discover tasks in the specified modules
 
 celery_app.conf.beat_schedule={
-    "scrape-hukut-mobiles-every-5-minutes": {
+    "scrape-hukut-mobiles-every-6-hours": {
         "task":"scraper.run_spider",
         "schedule": crontab(minute=0, hour="*/6"),
         "args":('hukut','mobiles','all')
     },
-    "scrape-yantra-mobiles-every-5-minutes":{
+    "scrape-yantra-mobiles-every-6-hours":{
         "task":"scraper.run_spider",
         "schedule":crontab(minute=15,hour="*/6"),
         "args":('yantra','mobiles','all')
     },
-    "scrape-mobile-mandu-mobiles-every-5-minutes":{
+    "scrape-mobilemandu-mobiles-every-6-hours":{
         "task":"scraper.run_spider",
         "schedule": crontab(minute=30, hour="*/6"),
         "args":('mobilemandu','mobiles','all')

@@ -1,11 +1,8 @@
-name: Scheduled Scrapers
+name: Run Scrapers (manual)
 
+# Scheduled scraping runs on the server through Celery beat
+# (app/celery/celery_app.py). This workflow is for manual runs only.
 on:
-  schedule:
-    # Every 6 hours
-    - cron: "0 */6 * * *"
-
-  # Allows you to run it manually from GitHub Actions tab
   workflow_dispatch:
 
 jobs:

@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func, or_, select,and_
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.limiter.rate_limiter import limiter
@@ -8,42 +8,22 @@ from app.database.models import Product
 from app.schemas.schemas import ProductResponse
 from app.schemas.schemas import ProductCreate
 from app.utils.search_filter import build_product_search_filter
+from app.utils.time import to_aware_utc
+from app.database.product_identity import product_identity_filter
+from app.security import require_admin_key
 from uuid import UUID
-
-# from app.utils import to_aware_utc
 
 from app.redis.cache import (
     make_products_cache_key,
-    clear_product_cache,
+    clear_all_product_caches,
     set_cached_products_response,
-    get_cached_products_response 
+    get_cached_products_response
 )
-from scraper.price_comparison_nepal.pipelines import to_aware_utc
 
 router = APIRouter(prefix="/products",tags=['products'])
 
 
 
-
-# def build_product_search_filter(token:str):
-
-#     compact_token= token.lower().replace(" ","")
-
-#     return or_(
-#         Product.store.ilike(f"%{token}%"),
-#         Product.category.ilike(f"%{token}%"),
-#         Product.brand.ilike(f"%{token}%"),
-#         Product.model_name.ilike(f"%{token}%"),
-#         Product.variant.ilike(f"%{token}%"),
-#         Product.ram.ilike(f"%{token}%"),
-#         Product.storage.ilike(f"%{token}%"),
-#         Product.price_text.ilike(f"%{token}%"),
-
-#         func.replace(func.lower(Product.ram)," ","").ilike(f"%{compact_token}%"),
-#         func.replace(func.lower(Product.storage)," ","").ilike(f"%{compact_token}%"),
-#         func.replace(func.lower(Product.variant)," ","").ilike(f"%{compact_token}%")
-
-#     )
 
 @router.get("/")
 @limiter.limit("30/minute")
@@ -53,12 +33,14 @@ async def get_products(
     q:str | None =None,
     brand: str | None =None,
     category:str | None =None,
-    source:str | None = None
+    source:str | None = None,
+    limit:int = Query(default=50, ge=1, le=100),
+    offset:int = Query(default=0, ge=0),
     ):
     try:
         #redis cache implement
 
-        cache_key= make_products_cache_key(q,brand,category,source)
+        cache_key= make_products_cache_key(q,brand,category,source,limit,offset)
 
         cached_response=await get_cached_products_response(cache_key)
 
@@ -88,6 +70,13 @@ async def get_products(
         if source:
             query= query.where(Product.store.ilike(f"%{source}%"))
 
+        # total matches before paging
+        total = (
+            await session.execute(
+                select(func.count()).select_from(query.subquery())
+            )
+        ).scalar_one()
+
         if q:
             q_lower=q.lower()
 
@@ -97,11 +86,13 @@ async def get_products(
                     func.similarity(func.lower(Product.model_name),q_lower),
                     func.similarity(func.lower(Product.category),q_lower),
                 ).desc()
-                ,Product.created_at.desc() 
+                ,Product.created_at.desc()
+                ,Product.id
             )
         else:
-            query = query.order_by(Product.created_at.desc())
-            
+            query = query.order_by(Product.created_at.desc(), Product.id)
+
+        query = query.limit(limit).offset(offset)
 
         result= await session.execute(query)
         products=result.scalars().all()
@@ -113,6 +104,9 @@ async def get_products(
         response = {
             "message":"Products fetched successfully",
             "count":len(products),
+            "total":total,
+            "limit":limit,
+            "offset":offset,
             "data":products_data,
             "cached":False
         }
@@ -122,6 +116,8 @@ async def get_products(
 
         return response
     
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=500,
@@ -137,32 +133,14 @@ async def get_single_product(product_id:UUID,session:AsyncSession = Depends(get_
 
     if product is None:
         raise HTTPException(status_code=404,detail=f"Product with id {product_id} not found")
-    
+
     return {
         "message":"Product fetched successfully",
-        "data":{
-            "id":str(product.id),
-            "store":product.store,
-            "category":product.category,
-            "brand":product.brand,
-            "model_name":product.model_name,
-            "variant":product.variant,
-            "ram":product.ram,
-            "storage":product.storage,
-            "price":product.price,
-            "price_text":product.price_text,
-            "price_type":product.price_type,
-            "currency":product.currency,
-            "product_url":product.product_url,
-            "source_url":product.source_url,
-            "in_stock":product.in_stock,
-            "scraped_at":product.scraped_at,
-            "created_at":product.created_at,
-            "updated_at":product.updated_at
-    }}
+        "data":ProductResponse.model_validate(product).model_dump(mode="json"),
+    }
 
 # post method
-@router.post("/",response_model=ProductResponse)
+@router.post("/",response_model=ProductResponse,dependencies=[Depends(require_admin_key)])
 async def create_product(payload:ProductCreate,session:AsyncSession=Depends(get_async_session)):
     try:
 
@@ -174,7 +152,7 @@ async def create_product(payload:ProductCreate,session:AsyncSession=Depends(get_
         await session.commit()
         await session.refresh(product)
 
-        # await clear_product_cache()
+        await clear_all_product_caches()
 
         return product
     
@@ -189,7 +167,7 @@ async def upsert_product_data(data:dict,session:AsyncSession):
     try:
         # check if product exists based on store and product_url
         result = await session.execute(
-            select(Product).where(Product.store==data["store"],Product.product_url==data['product_url']))
+            select(Product).where(product_identity_filter(data)))
         product= result.scalar_one_or_none()
 
 
@@ -207,11 +185,11 @@ async def upsert_product_data(data:dict,session:AsyncSession):
         
 
 # what it does
-# 1. It checks if a product with the same store and product_url already exists in the database.
+# 1. It checks if the same offer (store + product_url + model_name + variant) already exists.
 # 2. If it exists, it updates the existing product with the new data.
 
 # this is not for scraper , just for swagger test
-@router.post("/upsert")
+@router.post("/upsert",dependencies=[Depends(require_admin_key)])
 async def upsert_product(payload:ProductCreate,session:AsyncSession= Depends(get_async_session)):
     try:
         data= payload.model_dump()
@@ -221,6 +199,8 @@ async def upsert_product(payload:ProductCreate,session:AsyncSession= Depends(get
 
         await session.commit()
         await session.refresh(product)
+
+        await clear_all_product_caches()
 
         return product
 

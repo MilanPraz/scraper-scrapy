@@ -10,3 +10,5 @@ wheels/
 .venv
 .env
 
+# Celery beat schedule state
+celerybeat-schedule*
